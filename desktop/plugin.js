@@ -18,6 +18,7 @@
 import {
   Badge,
   Button,
+  Checkbox,
   cn,
   Codicon,
   ColorSwatches,
@@ -1688,6 +1689,146 @@ function ProjectDetailView({ project, isActive, onBack }) {
   })
 }
 
+function DiscoverReposDialog({ open, onOpenChange, onImported }) {
+  const [customRoot, setCustomRoot] = useState('')
+  const [submittedRoot, setSubmittedRoot] = useState('')
+  const [selected, setSelected] = useState({})
+  const [busy, setBusy] = useState(false)
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: [ID, 'discover', submittedRoot],
+    queryFn: () => backendFetch(`/discover${submittedRoot ? `?roots=${encodeURIComponent(submittedRoot)}` : ''}`),
+    enabled: open
+  })
+
+  useEffect(() => {
+    if (!open) return
+    setSelected({})
+  }, [open])
+
+  const candidates = data?.candidates || []
+  const pickedPaths = Object.keys(selected).filter((k) => selected[k])
+
+  const toggle = (path) => setSelected((prev) => ({ ...prev, [path]: !prev[path] }))
+
+  const doImport = async () => {
+    if (pickedPaths.length === 0) return
+    setBusy(true)
+    try {
+      const res = await backendFetch('/discover/import', {
+        method: 'POST',
+        body: { paths: pickedPaths }
+      })
+      const n = (res?.created || []).length
+      host.notify({ kind: 'success', message: `Imported ${n} project${n === 1 ? '' : 's'}` })
+      invalidateAll()
+      onImported?.()
+      onOpenChange(false)
+    } catch (e) {
+      host.notify({ kind: 'error', message: String(e?.message || e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return jsx(Dialog, {
+    open,
+    onOpenChange,
+    children: jsxs(DialogContent, {
+      className: 'sm:max-w-[620px]',
+      children: [
+        jsxs(DialogHeader, {
+          children: [
+            jsx(DialogTitle, { children: 'Scan & Import Local Repos' }),
+            jsx(DialogDescription, {
+              children: 'Unregistered git repos and codebases found on disk. Pick any to register in Hermes Projects.'
+            })
+          ]
+        }),
+        jsxs('div', {
+          className: 'flex flex-col gap-3',
+          children: [
+            jsxs('div', {
+              className: 'flex items-center gap-2',
+              children: [
+                jsx(Input, {
+                  value: customRoot,
+                  onChange: (e) => setCustomRoot(e.target.value),
+                  onKeyDown: (e) => { if (e.key === 'Enter') setSubmittedRoot(customRoot.trim()) },
+                  placeholder: 'Optional folder to scan (default: ~/projects, ~/source/repos, ~)...',
+                  className: 'h-8 text-xs'
+                }),
+                jsx(Button, {
+                  size: 'sm',
+                  variant: 'outline',
+                  className: 'h-8 text-xs',
+                  onClick: () => { setSubmittedRoot(customRoot.trim()); refetch() },
+                  children: 'Scan'
+                })
+              ]
+            }),
+            jsx(ScrollArea, {
+              className: 'h-[320px] rounded-md border border-(--ui-stroke-secondary) p-2',
+              children: isLoading
+                ? jsx('div', { className: 'flex h-full items-center justify-center', children: jsx(GlyphSpinner, {}) })
+                : data?._backendOffline
+                  ? jsx('div', { className: 'p-4 text-xs text-(--ui-text-tertiary)', children: 'Projects backend is offline — restart Hermes gateway once to enable repo discovery.' })
+                  : candidates.length === 0
+                    ? jsx(EmptyState, {
+                        title: 'All local repos already imported',
+                        description: 'No unregistered git repos or codebases found in scanned folders.'
+                      })
+                    : jsx('div', {
+                        className: 'flex flex-col gap-1',
+                        children: candidates.map((c) =>
+                          jsxs('label', {
+                            key: c.path,
+                            className: 'flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-xs hover:bg-(--chrome-action-hover)',
+                            children: [
+                              jsx(Checkbox, {
+                                checked: Boolean(selected[c.path]),
+                                onCheckedChange: () => toggle(c.path)
+                              }),
+                              jsxs('div', {
+                                className: 'min-w-0 flex-1',
+                                children: [
+                                  jsxs('div', {
+                                    className: 'flex items-center gap-1.5',
+                                    children: [
+                                      jsx('span', { className: 'truncate font-medium', children: c.name }),
+                                      c.is_repo && c.branch && jsxs(Badge, {
+                                        variant: 'outline',
+                                        className: 'gap-1 font-mono text-[10px]',
+                                        children: [jsx(Codicon, { name: 'git-branch', size: '0.65rem' }), c.branch]
+                                      }),
+                                      c.instruction_file && jsx(Badge, { variant: 'secondary', className: 'font-mono text-[10px]', children: c.instruction_file })
+                                    ]
+                                  }),
+                                  jsx('div', { className: 'truncate font-mono text-[10px] text-(--ui-text-tertiary)', children: c.path })
+                                ]
+                              })
+                            ]
+                          })
+                        )
+                      })
+            })
+          ]
+        }),
+        jsxs(DialogFooter, {
+          children: [
+            jsx(Button, { variant: 'ghost', onClick: () => onOpenChange(false), children: 'Cancel' }),
+            jsx(Button, {
+              disabled: busy || pickedPaths.length === 0,
+              onClick: doImport,
+              children: busy ? 'Importing...' : `Import (${pickedPaths.length})`
+            })
+          ]
+        })
+      ]
+    })
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Main Projects Hub Page (Grid View + Detail Drill-in)
 // ---------------------------------------------------------------------------
@@ -1699,6 +1840,7 @@ function ProjectsHubPage() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('active')
   const [sortBy, setSortBy] = useState('recent')
+  const [discoverOpen, setDiscoverOpen] = useState(false)
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [ID, 'list', profile],
@@ -1777,11 +1919,23 @@ function ProjectsHubPage() {
               jsx(Badge, { variant: 'secondary', className: 'text-xs', children: projects.filter((p) => !p.archived).length })
             ]
           }),
-          jsxs(Button, {
-            size: 'sm',
-            onClick: () => $openCreateModal.set(true),
-            className: 'gap-1.5',
-            children: [jsx(Codicon, { name: 'add', size: '0.85rem' }), 'New project']
+          jsxs('div', {
+            className: 'flex items-center gap-2',
+            children: [
+              jsxs(Button, {
+                size: 'sm',
+                variant: 'outline',
+                onClick: () => setDiscoverOpen(true),
+                className: 'gap-1.5',
+                children: [jsx(Codicon, { name: 'search', size: '0.85rem' }), 'Scan repos']
+              }),
+              jsxs(Button, {
+                size: 'sm',
+                onClick: () => $openCreateModal.set(true),
+                className: 'gap-1.5',
+                children: [jsx(Codicon, { name: 'add', size: '0.85rem' }), 'New project']
+              })
+            ]
           })
         ]
       }),
@@ -1943,6 +2097,11 @@ function ProjectsHubPage() {
         open: createOpen,
         onOpenChange: (v) => $openCreateModal.set(v),
         onSaved: (id) => { if (id) $selectedProjectId.set(id) }
+      }),
+      jsx(DiscoverReposDialog, {
+        open: discoverOpen,
+        onOpenChange: setDiscoverOpen,
+        onImported: () => refetch()
       })
     ]
   })

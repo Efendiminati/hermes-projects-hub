@@ -674,3 +674,131 @@ def create_project_kanban_task(project_id: str, body: dict = Body(...)):
         return {"ok": True, "task_id": task_id, "kanban": _read_kanban_tasks(proj)}
     except Exception as exc:
         return JSONResponse({"error": {"code": "kanban_error", "message": str(exc)}}, status_code=500)
+
+
+PROJECT_MARKERS = (".git", "package.json", "pyproject.toml", "Cargo.toml", "CMakeLists.txt", "go.mod")
+DISCOVER_SKIP = {
+    "AppData", "Application Data", "Contacts", "Cookies", "Desktop", "Documents", "Downloads",
+    "Favorites", "Links", "Local Settings", "Music", "My Documents", "NetHood", "NTUSER.DAT",
+    "OneDrive", "Pictures", "PrintHood", "Recent", "Saved Games", "Searches", "SendTo",
+    "Start Menu", "Templates", "Videos", "node_modules", "_retired", "__pycache__", "dist", "build",
+}
+
+
+def _norm_path(p: str | Path) -> str:
+    try:
+        return str(Path(p).resolve()).lower().rstrip("\\/")
+    except Exception:
+        return str(p).lower().rstrip("\\/")
+
+
+def _detect_markers(d: Path) -> list[str]:
+    found = []
+    for m in PROJECT_MARKERS:
+        if (d / m).exists():
+            found.append(m)
+    return found
+
+
+@router.get("/discover")
+def discover_local_repos(roots: str = Query("")):
+    """Scan common local project directories for unregistered git repos / codebases."""
+    existing_paths: set[str] = set()
+    for proj in _list_projects():
+        if proj.get("primary_path"):
+            existing_paths.add(_norm_path(proj["primary_path"]))
+        for f in proj.get("folders") or []:
+            if f.get("path"):
+                existing_paths.add(_norm_path(f["path"]))
+
+    home = Path.home()
+    scan_dirs: list[Path] = []
+    if roots.strip():
+        for raw in roots.split(","):
+            p = Path(raw.strip()).expanduser()
+            if p.is_dir():
+                scan_dirs.append(p)
+    else:
+        for rel in ("projects", "Projects", "source/repos", "code", "dev", "workspace", "repos"):
+            cand = home / rel
+            if cand.is_dir():
+                scan_dirs.append(cand)
+        scan_dirs.append(home)
+
+    seen: set[str] = set()
+    candidates: list[dict[str, Any]] = []
+    for base in scan_dirs:
+        try:
+            children = sorted(base.iterdir(), key=lambda x: x.name.lower())
+        except Exception:
+            continue
+        for child in children:
+            if not child.is_dir():
+                continue
+            if child.name.startswith(".") or child.name in DISCOVER_SKIP:
+                continue
+            norm = _norm_path(child)
+            if norm in existing_paths or norm in seen:
+                continue
+            markers = _detect_markers(child)
+            if not markers:
+                continue
+            seen.add(norm)
+            git = _git_info(child) if ".git" in markers else {"is_repo": False, "branch": None, "dirty": 0}
+            instr = next((f for f in CONTEXT_FILES if (child / f).is_file()), None)
+            candidates.append({
+                "name": child.name,
+                "path": str(child.resolve()),
+                "is_repo": git["is_repo"],
+                "branch": git["branch"],
+                "markers": [m for m in markers if m != ".git"],
+                "instruction_file": instr,
+            })
+            if len(candidates) >= 100:
+                break
+        if len(candidates) >= 100:
+            break
+
+    candidates.sort(key=lambda c: (not c["is_repo"], c["name"].lower()))
+    return {"candidates": candidates, "scanned": [str(d) for d in scan_dirs]}
+
+
+@router.post("/discover/import")
+def import_discovered_repos(body: dict = Body(...)):
+    """Register one or more local directories into projects.db."""
+    raw_paths = body.get("paths") or []
+    if isinstance(raw_paths, str):
+        raw_paths = [raw_paths]
+    if not raw_paths:
+        return JSONResponse({"error": {"code": "invalid_input", "message": "paths is required"}}, status_code=400)
+
+    from hermes_cli import projects_db as pdb
+
+    registered: set[str] = set()
+    for proj in _list_projects():
+        if proj.get("primary_path"):
+            registered.add(_norm_path(proj["primary_path"]))
+        for f in proj.get("folders") or []:
+            if f.get("path"):
+                registered.add(_norm_path(f["path"]))
+
+    created = []
+    skipped = []
+    with pdb.connect_closing() as conn:
+        for raw in raw_paths[:50]:
+            p = Path(str(raw)).expanduser()
+            if not p.is_dir():
+                skipped.append({"path": str(raw), "reason": "not_a_directory"})
+                continue
+            resolved = str(p.resolve())
+            norm = _norm_path(resolved)
+            if norm in registered:
+                skipped.append({"path": resolved, "reason": "already_registered"})
+                continue
+            try:
+                pid = pdb.create_project(conn, name=p.name, folders=[resolved], primary_path=resolved)
+                registered.add(norm)
+                created.append({"id": pid, "name": p.name, "path": resolved})
+            except Exception as exc:
+                skipped.append({"path": resolved, "reason": str(exc)[:160]})
+    return {"ok": True, "created": created, "skipped": skipped}

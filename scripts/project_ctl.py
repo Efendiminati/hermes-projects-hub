@@ -190,6 +190,60 @@ def cmd_search(args) -> None:
         print(f"[{sc}] {name}:{i}\n{snip}\n---")
 
 
+def cmd_discover(_args) -> None:
+    with db_conn() as conn:
+        existing = {str(Path(r["primary_path"]).resolve()).lower() for r in conn.execute("SELECT primary_path FROM projects WHERE primary_path IS NOT NULL").fetchall()}
+    home = Path.home()
+    markers = (".git", "package.json", "pyproject.toml", "Cargo.toml", "CMakeLists.txt", "go.mod")
+    skip = {"AppData", "Documents", "Downloads", "Desktop", "OneDrive", "Pictures", "Music", "Videos", "node_modules", "_retired"}
+    found = []
+    for base in [home / r for r in ("projects", "Projects", "source/repos", "code", "dev") if (home / r).is_dir()] + [home]:
+        for child in sorted(base.iterdir(), key=lambda x: x.name.lower()):
+            if not child.is_dir() or child.name.startswith(".") or child.name in skip:
+                continue
+            res = str(child.resolve())
+            if res.lower() in existing or any(p == res for _, p in found):
+                continue
+            if any((child / m).exists() for m in markers):
+                found.append((child.name, res))
+    for name, path in found:
+        print(f"{name:24} {path}")
+
+
+def cmd_discover_import(args) -> None:
+    """Register local folders as projects (skips ones already registered)."""
+    with db_conn() as conn:
+        existing = {
+            str(Path(r["primary_path"]).resolve()).lower()
+            for r in conn.execute("SELECT primary_path FROM projects WHERE primary_path IS NOT NULL").fetchall()
+        }
+        for raw in args.paths:
+            p = Path(raw).expanduser()
+            if not p.is_dir():
+                print(f"skip {raw}: not a directory")
+                continue
+            resolved = p.resolve()
+            if str(resolved).lower() in existing:
+                print(f"skip {resolved}: already registered")
+                continue
+            pid = "p_" + secrets.token_hex(4)
+            base = re.sub(r"[^a-z0-9]+", "-", p.name.lower()).strip("-") or "project"
+            now = int(time.time())
+            try:
+                conn.execute(
+                    "INSERT INTO projects (id, slug, name, primary_path, created_at, archived) VALUES (?,?,?,?,?,0)",
+                    (pid, f"{base[:56]}-{pid[-4:]}", p.name, str(resolved), now),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO project_folders (project_id, path, is_primary, added_at) VALUES (?,?,1,?)",
+                    (pid, str(resolved), now),
+                )
+                existing.add(str(resolved).lower())
+                print(f"imported {p.name} -> {resolved}")
+            except Exception as exc:
+                print(f"skip {resolved}: {exc}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -201,6 +255,8 @@ def main() -> None:
     s = sub.add_parser("pin"); s.add_argument("project"); s.add_argument("rel_path"); s.set_defaults(fn=cmd_pin)
     s = sub.add_parser("add-link"); s.add_argument("project"); s.add_argument("label"); s.add_argument("url"); s.set_defaults(fn=cmd_add_link)
     s = sub.add_parser("search"); s.add_argument("project"); s.add_argument("query"); s.set_defaults(fn=cmd_search)
+    sub.add_parser("discover").set_defaults(fn=cmd_discover)
+    s = sub.add_parser("import"); s.add_argument("paths", nargs="+"); s.set_defaults(fn=cmd_discover_import)
     args = ap.parse_args()
     args.fn(args)
 

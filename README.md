@@ -5,7 +5,7 @@ Claude Desktop **Projects** feature-parity + Hermes-native upgrades — packaged
 ## Features
 
 - **Sidebar `Projects` tab (`/projects`)**, statusbar active-project chip, `⌘K` commands (`Open Projects Hub`, `New Project`), and `Alt+Mod+P` keybind.
-- **Projects Grid**: search, `Active / Starred / All / Archived` filters, sort, star/pin, accent colors, live **Git branch & dirty count**, instruction/memory/knowledge/Kanban badges.
+- **Projects Grid**: search, `Active / Starred / All / Archived` filters, sort, star/pin, accent colors, **Scan & Import Local Repos** auto-discovery, live **Git branch & dirty count**, instruction/memory/knowledge/Kanban badges.
 - **2-Column Project Workspace** (Claude Projects layout):
   - **Left**: inline *Start a new chat in project* composer (creates session rooted in project `cwd` + submits prompt + opens chat), searchable project **Chats** list, **Local RAG Knowledge Search**, and linked **Kanban** tasks with quick-create.
   - **Right**:
@@ -40,6 +40,13 @@ hermes skills install Efendiminati/hermes-projects-hub
 ├── SKILL.md                   # Hermes skill instructions
 └── scripts/project_ctl.py     # CLI helper for project context & RAG
 ```
+
+## Disclosure
+
+- **Filesystem**: Reads and writes `.hermes.md` / `AGENTS.md` / `CLAUDE.md` and `.hermes-project/` (`MEMORY.md`, `project.json`, `knowledge/`) inside registered project folders, plus `~/.hermes/plugin-data/projects-hub/meta.json`. The optional **Scan repos** action lists top-level subdirectories under `~/projects`, `~/source/repos`, `~/code`, `~/dev`, `~/workspace`, and `~` to detect unregistered repositories.
+- **Local databases**: Reads Hermes's local `projects.db` (and writes via `hermes_cli.projects_db` when importing discovered repos) and reads/creates tasks in local `kanban.db` via `hermes_cli.kanban_db`.
+- **Subprocesses**: Runs read-only `git -C <repo> rev-parse --abbrev-ref HEAD` and `git -C <repo> status --porcelain` (2s timeout) to show branch and dirty-file badges.
+- **Network & credentials**: Makes zero outbound network calls, collects zero telemetry, and requires no API keys or environment variables.
 
 ## License
 

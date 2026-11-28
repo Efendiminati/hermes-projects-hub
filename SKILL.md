@@ -1,8 +1,8 @@
 ---
 name: projects-hub
 description: Use in Hermes projects. Manage instructions, memory, RAG.
-version: 1.0.0
-author: EfendEEz
+version: 1.1.0
+author: Efendiminati
 license: MIT
 metadata:
   hermes:
@@ -26,7 +26,7 @@ Inside a project's primary folder (`<root>`), Projects Hub stores durable worksp
 - **Project Memory**: `<root>/.hermes-project/MEMORY.md` — project-scoped decisions, requirements, and pitfalls (isolated from other projects; `use_account_memory` toggle in `project.json`).
 - **Project Knowledge**: `<root>/.hermes-project/knowledge/` (text/markdown/code snippets) + `pinned_files` in `<root>/.hermes-project/project.json` (live references to repo files, no duplication).
 - **Reference Links**: `links` in `<root>/.hermes-project/project.json`.
-- **Kanban Link**: tasks with `project=<slug>` or `tenant=<slug>` surface in the project's Kanban tab.
+- **Kanban Link**: tasks whose `project_id` matches the project's id (or `tenant`/`workspace_path` matches) surface in the project's Kanban tab.
 
 Projects without a local folder store metadata under `$HERMES_HOME/plugin-data/projects-hub/workspaces/<project_id>/`.
 
@@ -36,6 +36,8 @@ Projects without a local folder store metadata under `$HERMES_HOME/plugin-data/p
 2. **Save durable project learnings to `MEMORY.md`**, not global memory: requirements, architecture decisions, and repo pitfalls belong in `<root>/.hermes-project/MEMORY.md`.
 3. **Search knowledge before asking**: When a project has `.hermes-project/knowledge/` or pinned files, run `scripts/project_ctl.py search <slug> "<query>"` for fast local RAG retrieval.
 4. **Keep instructions tight**: `.hermes.md` / `AGENTS.md` is injected on every turn — target 40–60 lines (commands, invariants, gotchas), never dump full docs there; put reference docs in `.hermes-project/knowledge/`.
+5. **Register every new project folder**: Hermes's `projects.db` starts empty and nothing auto-populates it. When you create, scaffold, or clone a repo for the user, register it in the same turn — `python scripts/project_ctl.py import <dir>` (or `hermes project create <name> <path>`) — and seed a concise `.hermes.md`. Otherwise the project never appears in the Projects tab and future sessions fall back to global memory / `session_search` to find it.
+6. **Pin instead of copy**: for repo files, pin the path (`pin <slug> <rel/path>`) so edits stay in sync; store only external snippets as knowledge files.
 
 ## Desktop UI & Backend
 
@@ -55,3 +57,5 @@ Run via Python from this skill's directory:
 - `python scripts/project_ctl.py pin <slug> <rel/path>` — pin an existing repo file
 - `python scripts/project_ctl.py add-link <slug> <label> <url>`
 - `python scripts/project_ctl.py search <slug> "<query>"` — local RAG search across project context
+- `python scripts/project_ctl.py discover` — list unregistered local git repos / codebases
+- `python scripts/project_ctl.py import <dir> [<dir> ...]` — register local folders as projects (skips dupes)
