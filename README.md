@@ -26,8 +26,9 @@ Then in Hermes Desktop: `Ctrl+K` / `⌘K` → **Reload desktop plugins**.
 
 ### As a Hermes Skill
 ```bash
-hermes skills install Efendiminati/hermes-projects-hub
+hermes skills install https://raw.githubusercontent.com/Efendiminati/hermes-projects-hub/main/SKILL.md
 ```
+(Hermes' skills hub only searches its fixed GitHub tap list — OpenAI, Anthropic, HuggingFace, NVIDIA, … — so a third-party repo installs by direct `SKILL.md` URL or from a registry, not by `owner/repo`.)
 
 ## Layout
 
