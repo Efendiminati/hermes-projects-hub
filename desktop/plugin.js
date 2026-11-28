@@ -328,7 +328,7 @@ function InstructionsDialog({ open, onOpenChange, projectId, instructions, onSav
 
   useEffect(() => {
     if (!open) return
-    setFilename(instructions?.active_file || '.hermes.md')
+    setFilename('.hermes.md')
     setContent(instructions?.content || '')
   }, [open, instructions])
 
@@ -370,22 +370,6 @@ function InstructionsDialog({ open, onOpenChange, projectId, instructions, onSav
         jsxs('div', {
           className: 'flex flex-col gap-3 py-1',
           children: [
-            instructions?.has_folder && jsxs('div', {
-              className: 'flex items-center gap-2',
-              children: [
-                jsx('span', { className: 'text-xs text-(--ui-text-secondary)', children: 'Target file:' }),
-                ['.hermes.md', 'AGENTS.md', 'CLAUDE.md'].map((f) =>
-                  jsx(Button, {
-                    key: f,
-                    size: 'sm',
-                    variant: filename === f ? 'secondary' : 'ghost',
-                    className: 'h-6 px-2 text-xs font-mono',
-                    onClick: () => setFilename(f),
-                    children: f
-                  })
-                )
-              ]
-            }),
             jsx(Textarea, {
               value: content,
               onChange: (e) => setContent(e.target.value),
@@ -396,7 +380,7 @@ function InstructionsDialog({ open, onOpenChange, projectId, instructions, onSav
             jsxs('div', {
               className: 'flex items-center justify-between text-xs text-(--ui-text-tertiary)',
               children: [
-                jsx('span', { children: 'Hermes priority: .hermes.md > AGENTS.md > CLAUDE.md' }),
+                jsx('span', { children: 'Saved as .hermes.md in the project folder' }),
                 jsx('span', {
                   className: over ? 'text-destructive font-medium' : '',
                   children: `${content.length.toLocaleString()} / ${limit.toLocaleString()} chars`

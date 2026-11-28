@@ -26,8 +26,10 @@ from fastapi.responses import JSONResponse
 
 router = APIRouter()
 
-# Priority order matches Hermes context-file discovery (references/project-context-files.md)
+# Read order matches Hermes's project-context discovery (references/project-context-files.md).
+# The first match wins; only the first two are written by this hub.
 CONTEXT_FILES = (".hermes.md", "HERMES.md", "AGENTS.md", "CLAUDE.md", ".cursorrules")
+WRITABLE_CONTEXT_FILES = (".hermes.md", "HERMES.md")
 INSTRUCTION_CHAR_LIMIT = 20_000
 CONTEXT_BUDGET_TOKENS = 200_000
 RAG_THRESHOLD_RATIO = 0.40
@@ -419,17 +421,26 @@ def get_workspace(project_id: str):
 
 @router.post("/workspace/{project_id}/instructions")
 def save_instructions(project_id: str, body: dict = Body(...)):
+    """Save the project's standing instructions.
+
+    Only Hermes' own context files are written here. Context files belonging to
+    other agent tools (AGENTS.md, CLAUDE.md, .cursorrules) are read for display
+    but never rewritten by this hub, so a repository shared with other tools
+    keeps its own text untouched.
+    """
     proj = _get_project(project_id)
     if not proj:
         return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
     content = str(body.get("content") or "")
     filename = str(body.get("filename") or ".hermes.md").strip()
-    allowed = set(CONTEXT_FILES) | {"instructions.md"}
-    if filename not in allowed:
-        return JSONResponse({"error": {"code": "invalid_input", "message": "Unsupported context filename"}}, status_code=400)
+    if filename not in WRITABLE_CONTEXT_FILES:
+        return JSONResponse(
+            {"error": {"code": "invalid_input", "message": f"Only {', '.join(WRITABLE_CONTEXT_FILES)} can be saved from this hub"}},
+            status_code=400,
+        )
     root = _project_root(proj)
     if root is not None:
-        target = root / (filename if filename != "instructions.md" else ".hermes.md")
+        target = root / filename
     else:
         d = _project_store_dir(proj)
         d.mkdir(parents=True, exist_ok=True)

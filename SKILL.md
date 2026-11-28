@@ -15,14 +15,14 @@ metadata:
 ## When to Use
 
 - Creating, organizing, or working inside a named Hermes Project (`projects.db` + Desktop **Projects** tab).
-- Updating a project's standing instructions (`.hermes.md` / `AGENTS.md` / `CLAUDE.md`), project-scoped `MEMORY.md`, knowledge snippets, pinned repo files, or reference links.
+- Updating a project's standing instructions (`.hermes.md`), project-scoped `MEMORY.md`, knowledge snippets, pinned repo files, or reference links.
 - Running local RAG search across a project's knowledge base before answering or editing code.
 
 ## Workspace Layout (Per Project)
 
 Inside a project's primary folder (`<root>`), Projects Hub stores durable workspace state in standard files:
 
-- **Project Instructions**: `<root>/.hermes.md` (priority 1), `<root>/AGENTS.md` (priority 2), `<root>/CLAUDE.md` (priority 3) — auto-injected by Hermes into every session rooted in `<root>` (20,000-char cap).
+- **Project Instructions**: `<root>/.hermes.md` is the file this hub saves; Hermes auto-injects it into every session rooted in `<root>` (20,000-char cap). An existing `AGENTS.md` / `CLAUDE.md` / `.cursorrules` in the folder is read for display only — the hub leaves those other tools' files untouched.
 - **Project Memory**: `<root>/.hermes-project/MEMORY.md` — project-scoped decisions, requirements, and pitfalls (isolated from other projects; `use_account_memory` toggle in `project.json`).
 - **Project Knowledge**: `<root>/.hermes-project/knowledge/` (text/markdown/code snippets) + `pinned_files` in `<root>/.hermes-project/project.json` (live references to repo files, no duplication).
 - **Reference Links**: `links` in `<root>/.hermes-project/project.json`.
