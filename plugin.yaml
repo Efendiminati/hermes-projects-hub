@@ -1,0 +1,8 @@
+name: projects-hub
+label: Projects
+version: 1.0.0
+description: Claude-style Projects workspace hub — instructions (.hermes.md/AGENTS.md), project memory (MEMORY.md), knowledge base with local RAG search, reference links, sessions, and Kanban integration.
+author: EfendEEz
+license: MIT
+kind: standalone
+manifest_version: 1

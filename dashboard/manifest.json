@@ -1,0 +1,9 @@
+{
+  "name": "projects-hub",
+  "label": "Projects",
+  "description": "Claude-style Projects workspace hub with instructions, memory, knowledge base, local RAG search, links, and Kanban.",
+  "icon": "FolderKanban",
+  "version": "1.0.0",
+  "tab": {"hidden": true},
+  "api": "plugin_api.py"
+}
