@@ -13,16 +13,18 @@ import time
 from pathlib import Path
 
 CONTEXT_FILES = (".hermes.md", "HERMES.md", "AGENTS.md", "CLAUDE.md", ".cursorrules")
+WRITABLE_CONTEXT_FILES = (".hermes.md", "HERMES.md")
 
 
 def hermes_home() -> Path:
-    env = os.environ.get("HERMES_HOME")
-    if env:
-        return Path(env)
-    local = Path.home() / "AppData" / "Local" / "hermes"
-    if local.exists():
-        return local
-    return Path.home() / ".hermes"
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:
+        env = os.environ.get("HERMES_HOME")
+        if env:
+            return Path(env)
+        return Path.home() / ".hermes"
 
 
 def db_conn() -> sqlite3.Connection:
@@ -100,6 +102,8 @@ def cmd_show(args) -> None:
 
 
 def cmd_set_instructions(args) -> None:
+    if args.file not in WRITABLE_CONTEXT_FILES:
+        sys.exit(f"set-instructions only writes {', '.join(WRITABLE_CONTEXT_FILES)} (got {args.file!r})")
     p = find_project(args.project)
     root = Path(p["primary_path"]) if p.get("primary_path") else store_dir(p)
     root.mkdir(parents=True, exist_ok=True)
@@ -211,35 +215,24 @@ def cmd_discover(_args) -> None:
 
 
 def cmd_discover_import(args) -> None:
-    """Register local folders as projects (skips ones already registered)."""
-    with db_conn() as conn:
-        existing = {
-            str(Path(r["primary_path"]).resolve()).lower()
-            for r in conn.execute("SELECT primary_path FROM projects WHERE primary_path IS NOT NULL").fetchall()
-        }
+    """Register local folders as projects through Hermes core (skips duplicates)."""
+    try:
+        from hermes_cli import projects_db as pdb
+    except Exception as exc:
+        sys.exit(f"projects-hub import needs Hermes's Python (hermes_cli not importable): {exc}")
+    with pdb.connect_closing() as conn:
         for raw in args.paths:
             p = Path(raw).expanduser()
             if not p.is_dir():
                 print(f"skip {raw}: not a directory")
                 continue
             resolved = p.resolve()
-            if str(resolved).lower() in existing:
+            if pdb.find_by_primary_path(conn, str(resolved), include_archived=True) is not None:
                 print(f"skip {resolved}: already registered")
                 continue
-            pid = "p_" + secrets.token_hex(4)
-            base = re.sub(r"[^a-z0-9]+", "-", p.name.lower()).strip("-") or "project"
-            now = int(time.time())
             try:
-                conn.execute(
-                    "INSERT INTO projects (id, slug, name, primary_path, created_at, archived) VALUES (?,?,?,?,?,0)",
-                    (pid, f"{base[:56]}-{pid[-4:]}", p.name, str(resolved), now),
-                )
-                conn.execute(
-                    "INSERT OR IGNORE INTO project_folders (project_id, path, is_primary, added_at) VALUES (?,?,1,?)",
-                    (pid, str(resolved), now),
-                )
-                existing.add(str(resolved).lower())
-                print(f"imported {p.name} -> {resolved}")
+                pid = pdb.create_project(conn, name=p.name, folders=[str(resolved)], primary_path=str(resolved))
+                print(f"imported {p.name} -> {resolved} ({pid})")
             except Exception as exc:
                 print(f"skip {resolved}: {exc}")
 

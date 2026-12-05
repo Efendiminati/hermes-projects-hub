@@ -15,9 +15,9 @@ import json
 import os
 import re
 import secrets
-import sqlite3
 import subprocess
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -306,15 +306,15 @@ def _git_info(root: Path | None) -> dict[str, Any]:
 
 
 def _load_kanban_rows() -> tuple[bool, list[dict[str, Any]]]:
-    db_path = _hermes_home() / "kanban.db"
-    if not db_path.is_file():
+    try:
+        from hermes_cli import kanban_db as kdb
+        from hermes_cli import kanban_db_connect as kdbc
+    except Exception:
         return False, []
     try:
-        conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=2)
-        conn.row_factory = sqlite3.Row
-        rows = [dict(r) for r in conn.execute("SELECT * FROM tasks WHERE status != 'archived' ORDER BY created_at DESC LIMIT 200").fetchall()]
-        conn.close()
-        return True, rows
+        with kdbc.connect_closing() as conn:
+            tasks = kdb.list_tasks(conn, limit=200, order_by="created-desc")
+        return True, [asdict(t) for t in tasks]
     except Exception:
         return False, []
 
@@ -673,7 +673,8 @@ def create_project_kanban_task(project_id: str, body: dict = Body(...)):
     task_body = str(body.get("body") or "").strip()
     try:
         from hermes_cli import kanban_db as kdb
-        with kdb.connect_closing() as conn:
+        from hermes_cli import kanban_db_connect as kdbc
+        with kdbc.connect_closing() as conn:
             task_id = kdb.create_task(
                 conn,
                 title=title,
