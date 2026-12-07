@@ -103,11 +103,14 @@ function flattenTreeSessions(treeNode) {
     seen.add(s.id)
     out.push(s)
   }
+  // Backend `projects.project_sessions` wire shape: project.repos[].groups[].sessions
+  // plus project.previewSessions. Older/alternate keys kept for forward-compat.
   for (const s of treeNode.sessions || []) push(s)
+  for (const s of treeNode.previewSessions || []) push(s)
   for (const s of treeNode.preview || []) push(s)
   for (const repo of treeNode.repos || []) {
     for (const s of repo.sessions || []) push(s)
-    for (const lane of repo.lanes || []) {
+    for (const lane of repo.lanes || repo.groups || []) {
       for (const s of lane.sessions || []) push(s)
     }
   }
