@@ -151,14 +151,29 @@ def cmd_pin(args) -> None:
     print(f"Pinned {rel}")
 
 
+def _safe_rel_path(root: Path, rel: str) -> Path | None:
+    if not isinstance(rel, str) or not rel:
+        return None
+    try:
+        target = (root / rel).resolve()
+        target.relative_to(root.resolve())
+        return target
+    except Exception:
+        return None
+
+
 def cmd_add_link(args) -> None:
+    url = str(args.url or "").strip()
+    if not url or not re.match(r"^https?://", url, re.I):
+        sys.exit("URL must start with http:// or https://")
     p = find_project(args.project)
     pjson = read_pjson(p)
-    links = list(pjson.get("links") or [])
-    links.append({"id": secrets.token_hex(4), "label": args.label, "url": args.url, "added_at": int(time.time())})
+    raw_links = pjson.get("links")
+    links = list(raw_links) if isinstance(raw_links, list) else []
+    links.append({"id": secrets.token_hex(4), "label": args.label, "url": url, "added_at": int(time.time())})
     pjson["links"] = links
     write_pjson(p, pjson)
-    print(f"Added link {args.label} -> {args.url}")
+    print(f"Added link {args.label} -> {url}")
 
 
 def cmd_search(args) -> None:
@@ -180,8 +195,9 @@ def cmd_search(args) -> None:
             if fp.is_file():
                 sources.append((f"knowledge/{fp.name}", fp.read_text(encoding="utf-8", errors="replace")))
     for rel in pjson.get("pinned_files") or []:
-        if root and (root / rel).is_file():
-            sources.append((rel, (root / rel).read_text(encoding="utf-8", errors="replace")))
+        fp = _safe_rel_path(root, rel) if root else None
+        if fp and fp.is_file():
+            sources.append((rel, fp.read_text(encoding="utf-8", errors="replace")))
     hits = []
     for name, text in sources:
         lines = text.splitlines()

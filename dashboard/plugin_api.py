@@ -114,6 +114,20 @@ def _project_store_dir(proj: dict[str, Any]) -> Path:
     return d
 
 
+def _sanitize_links(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    clean: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("url")
+        if not isinstance(url, str) or not re.match(r"^https?://", url.strip(), re.I):
+            continue
+        clean.append(entry)
+    return clean
+
+
 def _read_project_json(proj: dict[str, Any]) -> dict[str, Any]:
     p = _project_store_dir(proj) / "project.json"
     default = {"use_account_memory": True, "links": [], "pinned_files": []}
@@ -122,7 +136,11 @@ def _read_project_json(proj: dict[str, Any]) -> dict[str, Any]:
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            return {**default, **data}
+            merged = {**default, **data}
+            merged["links"] = _sanitize_links(merged.get("links"))
+            if not isinstance(merged.get("pinned_files"), list):
+                merged["pinned_files"] = []
+            return merged
     except Exception:
         pass
     return default
@@ -319,6 +337,15 @@ def _load_kanban_rows() -> tuple[bool, list[dict[str, Any]]]:
         return False, []
 
 
+def _is_within_root(root_path: Path | None, candidate: str) -> bool:
+    if root_path is None or not candidate:
+        return False
+    try:
+        return Path(candidate).resolve().is_relative_to(root_path)
+    except Exception:
+        return False
+
+
 def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     avail, rows = preloaded if preloaded is not None else _load_kanban_rows()
     if not avail:
@@ -326,19 +353,23 @@ def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[st
     slug = str(proj.get("slug") or "").lower()
     pid = str(proj.get("id") or "")
     board_slug = str(proj.get("board_slug") or "").lower()
-    root_str = str(proj.get("primary_path") or "").lower()
+    primary_raw = str(proj.get("primary_path") or "").strip()
+    try:
+        root_path = Path(primary_raw).resolve() if primary_raw else None
+    except Exception:
+        root_path = None
 
     matched = []
     counts: dict[str, int] = {}
     for d in rows:
         t_proj = str(d.get("project_id") or d.get("project") or "").lower()
         t_tenant = str(d.get("tenant") or "").lower()
-        t_ws = str(d.get("workspace_path") or "").lower()
+        t_ws = str(d.get("workspace_path") or "").strip()
         if (
             (pid and t_proj == pid.lower())
             or (slug and (t_proj == slug or t_tenant == slug))
             or (board_slug and t_tenant == board_slug)
-            or (root_str and t_ws and t_ws.startswith(root_str))
+            or _is_within_root(root_path, t_ws)
         ):
             st = str(d.get("status") or "todo")
             counts[st] = counts.get(st, 0) + 1
@@ -625,7 +656,7 @@ def delete_link(project_id: str, body: dict = Body(...)):
         return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
     lid = str(body.get("id") or "")
     pjson = _read_project_json(proj)
-    links = [x for x in (pjson.get("links") or []) if x.get("id") != lid]
+    links = [x for x in _sanitize_links(pjson.get("links")) if x.get("id") != lid]
     pjson["links"] = links
     _write_project_json(proj, pjson)
     return {"ok": True, "links": links}
