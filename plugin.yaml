@@ -1,6 +1,6 @@
 name: projects-hub
 label: Projects
-version: 1.1.0
+version: 1.1.1
 requires_hermes: ">=0.23.0"
 description: Claude-style Projects workspace hub — instructions (.hermes.md), project memory (MEMORY.md), knowledge base with local RAG search, repo auto-discovery, reference links, sessions, and Kanban integration.
 author: Efendiminati
