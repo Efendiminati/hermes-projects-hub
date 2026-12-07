@@ -32,7 +32,6 @@ import {
   DialogTitle,
   EmptyState,
   ErrorState,
-  formatAgo,
   GlyphSpinner,
   haptic,
   host,
@@ -92,6 +91,17 @@ function projectAccent(proj) {
 
 function invalidateAll() {
   queryClient.invalidateQueries({ queryKey: [ID] })
+}
+
+function ageLabel(fromMs) {
+  const ms = Math.max(0, Date.now() - fromMs)
+  const MIN = 60000
+  const HOUR = 3600000
+  const DAY = 86400000
+  if (ms < MIN) return 'now'
+  if (ms < HOUR) return `${Math.floor(ms / MIN)}m ago`
+  if (ms < DAY) return `${Math.floor(ms / HOUR)}h ago`
+  return `${Math.floor(ms / DAY)}d ago`
 }
 
 function flattenTreeSessions(treeNode) {
@@ -1128,7 +1138,7 @@ function ProjectDetailView({ project, isActive, onBack }) {
                                           }),
                                           jsx('span', {
                                             className: 'shrink-0 text-[11px] text-(--ui-text-tertiary)',
-                                            children: formatAgo((s.last_active || s.started_at || 0) * 1000)
+                                            children: ageLabel((s.last_active || s.started_at || 0) * 1000)
                                           })
                                         ]
                                       }),
