@@ -405,7 +405,7 @@ function InstructionsDialog({ open, onOpenChange, projectId, instructions, onSav
         jsxs(DialogFooter, {
           children: [
             jsx(Button, { variant: 'ghost', onClick: () => onOpenChange(false), children: 'Cancel' }),
-            jsx(Button, { onClick: save, disabled: busy, children: busy ? 'Saving...' : 'Save Instructions' })
+            jsx(Button, { onClick: save, disabled: busy || over, children: busy ? 'Saving...' : 'Save Instructions' })
           ]
         })
       ]

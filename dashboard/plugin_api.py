@@ -114,6 +114,16 @@ def _project_store_dir(proj: dict[str, Any]) -> Path:
     return d
 
 
+def _ensure_store_dir(proj: dict[str, Any]) -> Path:
+    d = _project_store_dir(proj)
+    d.mkdir(parents=True, exist_ok=True)
+    if _project_root(proj) is not None:
+        gi = d / ".gitignore"
+        if not gi.exists():
+            gi.write_text("*\n", encoding="utf-8")
+    return d
+
+
 def _sanitize_links(raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
@@ -147,8 +157,7 @@ def _read_project_json(proj: dict[str, Any]) -> dict[str, Any]:
 
 
 def _write_project_json(proj: dict[str, Any], data: dict[str, Any]) -> None:
-    d = _project_store_dir(proj)
-    d.mkdir(parents=True, exist_ok=True)
+    d = _ensure_store_dir(proj)
     p = d / "project.json"
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -463,6 +472,11 @@ def save_instructions(project_id: str, body: dict = Body(...)):
     if not proj:
         return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
     content = str(body.get("content") or "")
+    if len(content) > INSTRUCTION_CHAR_LIMIT:
+        return JSONResponse(
+            {"error": {"code": "invalid_input", "message": f"Instructions exceed {INSTRUCTION_CHAR_LIMIT:,} character limit"}},
+            status_code=400,
+        )
     filename = str(body.get("filename") or ".hermes.md").strip()
     if filename not in WRITABLE_CONTEXT_FILES:
         return JSONResponse(
@@ -490,8 +504,7 @@ def save_memory(project_id: str, body: dict = Body(...)):
         pjson["use_account_memory"] = bool(body["use_account_memory"])
         _write_project_json(proj, pjson)
     if "content" in body:
-        d = _project_store_dir(proj)
-        d.mkdir(parents=True, exist_ok=True)
+        d = _ensure_store_dir(proj)
         (d / "MEMORY.md").write_text(str(body.get("content") or ""), encoding="utf-8")
     return {"ok": True, "memory": _read_memory(proj, pjson)}
 
@@ -542,7 +555,7 @@ def add_knowledge_item(project_id: str, body: dict = Body(...)):
         content = str(body.get("content") or "")
         if len(content.encode("utf-8")) > MAX_KNOWLEDGE_BYTES:
             return JSONResponse({"error": {"code": "invalid_input", "message": "Content exceeds 2 MB limit"}}, status_code=400)
-        kdir = _project_store_dir(proj) / "knowledge"
+        kdir = _ensure_store_dir(proj) / "knowledge"
         kdir.mkdir(parents=True, exist_ok=True)
         (kdir / safe_name).write_text(content, encoding="utf-8")
     return {"ok": True, "knowledge": _read_knowledge(proj, pjson)}

@@ -14,6 +14,7 @@ from pathlib import Path
 
 CONTEXT_FILES = (".hermes.md", "HERMES.md", "AGENTS.md", "CLAUDE.md", ".cursorrules")
 WRITABLE_CONTEXT_FILES = (".hermes.md", "HERMES.md")
+INSTRUCTION_CHAR_LIMIT = 20_000
 
 
 def hermes_home() -> Path:
@@ -52,6 +53,17 @@ def store_dir(proj: dict) -> Path:
     return hermes_home() / "plugin-data" / "projects-hub" / "workspaces" / proj["id"]
 
 
+def ensure_store_dir(proj: dict) -> Path:
+    d = store_dir(proj)
+    d.mkdir(parents=True, exist_ok=True)
+    root = proj.get("primary_path")
+    if root and Path(root).is_dir():
+        gi = d / ".gitignore"
+        if not gi.exists():
+            gi.write_text("*\n", encoding="utf-8")
+    return d
+
+
 def read_pjson(proj: dict) -> dict:
     p = store_dir(proj) / "project.json"
     base = {"use_account_memory": True, "links": [], "pinned_files": []}
@@ -64,8 +76,7 @@ def read_pjson(proj: dict) -> dict:
 
 
 def write_pjson(proj: dict, data: dict) -> None:
-    d = store_dir(proj)
-    d.mkdir(parents=True, exist_ok=True)
+    d = ensure_store_dir(proj)
     (d / "project.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
@@ -104,6 +115,8 @@ def cmd_show(args) -> None:
 def cmd_set_instructions(args) -> None:
     if args.file not in WRITABLE_CONTEXT_FILES:
         sys.exit(f"set-instructions only writes {', '.join(WRITABLE_CONTEXT_FILES)} (got {args.file!r})")
+    if len(args.text) > INSTRUCTION_CHAR_LIMIT:
+        sys.exit(f"Instructions exceed {INSTRUCTION_CHAR_LIMIT:,} character limit")
     p = find_project(args.project)
     root = Path(p["primary_path"]) if p.get("primary_path") else store_dir(p)
     root.mkdir(parents=True, exist_ok=True)
@@ -114,8 +127,7 @@ def cmd_set_instructions(args) -> None:
 
 def cmd_add_memory(args) -> None:
     p = find_project(args.project)
-    sd = store_dir(p)
-    sd.mkdir(parents=True, exist_ok=True)
+    sd = ensure_store_dir(p)
     fp = sd / "MEMORY.md"
     existing = fp.read_text(encoding="utf-8") if fp.is_file() else "# Project Memory\n"
     stamp = time.strftime("%Y-%m-%d")
@@ -126,7 +138,7 @@ def cmd_add_memory(args) -> None:
 
 def cmd_add_knowledge(args) -> None:
     p = find_project(args.project)
-    kdir = store_dir(p) / "knowledge"
+    kdir = ensure_store_dir(p) / "knowledge"
     kdir.mkdir(parents=True, exist_ok=True)
     name = re.sub(r"[^a-zA-Z0-9._-]+", "-", Path(args.name).name)
     fp = kdir / name
